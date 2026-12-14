@@ -27,4 +27,11 @@ class UserAdmin(BaseUserAdmin):
             "fields": ("email", "full_name", "phone", "role", "password1", "password2"),
         }),
     )
-    readonly_fields = ("created_at", "updated_at", "last_login")
+    readonly_fields = ("created_at", "updated_at", "last_login" ,    "refresh_token_hash","session_version",)
+    def get_readonly_fields(self, request, obj=None):
+        readonly = list(super().get_readonly_fields(request, obj))
+
+        if obj:
+            readonly.append("role")
+
+        return readonly
