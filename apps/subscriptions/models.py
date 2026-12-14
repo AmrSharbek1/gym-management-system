@@ -1,6 +1,19 @@
+
 from django.db import models
 from django.db.models import Q
 
+
+def positive_price_constraint(name):
+    return models.CheckConstraint(
+        condition=Q(price__gt=0),
+        name=name,
+    )
+
+def duration_months_constraint(name):
+    return models.CheckConstraint(
+        condition=Q(duration_months__in=[1, 3, 6, 12]),
+        name=name,
+    )
 
 class SubscriptionType(models.Model):
     class Duration(models.IntegerChoices):
@@ -10,7 +23,9 @@ class SubscriptionType(models.Model):
         TWELVE_MONTHS = 12, "12 months"
 
     name = models.CharField(max_length=100, unique=True)
-    duration_months = models.PositiveSmallIntegerField(choices=Duration.choices)
+    duration_months = models.PositiveSmallIntegerField(
+        choices=Duration.choices
+    )
     price = models.DecimalField(max_digits=10, decimal_places=2)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -19,7 +34,8 @@ class SubscriptionType(models.Model):
     class Meta:
         ordering = ["name"]
         constraints = [
-            models.CheckConstraint(condition=Q(price__gt=0), name="subscription_type_price_gt_zero"),
+            positive_price_constraint("subscription_type_price_gt_zero"),
+            duration_months_constraint("subscription_type_valid_duration"),
         ]
 
     def __str__(self):
@@ -42,6 +58,7 @@ class Subscription(models.Model):
         on_delete=models.PROTECT,
         related_name="subscriptions",
     )
+
     # Snapshots preserve the commercial terms at the time of registration.
     type_name = models.CharField(max_length=100)
     duration_months = models.PositiveSmallIntegerField()
@@ -54,8 +71,17 @@ class Subscription(models.Model):
     class Meta:
         ordering = ["-start_date", "-id"]
         constraints = [
-            models.CheckConstraint(condition=Q(price__gt=0), name="subscription_snapshot_price_gt_zero"),
-            models.CheckConstraint(condition=Q(end_date__gt=models.F("start_date")), name="subscription_end_after_start"),
+            positive_price_constraint("subscription_snapshot_price_gt_zero"),
+            duration_months_constraint("subscription_valid_duration"),
+
+            models.CheckConstraint(
+                condition=Q(status__in=["UPCOMING", "ACTIVE", "EXPIRED"]),
+                name="subscription_valid_status",
+            ),
+            models.CheckConstraint(
+                condition=Q(end_date__gt=models.F("start_date")),
+                name="subscription_end_after_start",
+            ),
             models.UniqueConstraint(
                 fields=["trainee"],
                 condition=Q(status="UPCOMING"),
