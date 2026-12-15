@@ -32,9 +32,11 @@ def reset_login_attempts(email: str):
 
     cache.delete(attempts_key)
 
+@transaction.atomic
 def employee_create(email: str, full_name: str, phone: str, initial_password: str):
 
     User = get_user_model()
+
     user = User(
         email=email.strip().lower(),
         full_name=full_name.strip(),
@@ -51,15 +53,16 @@ def employee_create(email: str, full_name: str, phone: str, initial_password: st
     try:
         password_validation.validate_password(initial_password, user)
     except ValidationError as e:
-        errors.update({"password": list(e.messages)})
+        errors["password"] = list(e.messages)
 
     if errors:
         raise ValidationError(errors)
+
     user.set_password(initial_password)
     user.save()
     return user
 
-
+@transaction.atomic
 def employee_update(user, email=None, full_name=None, phone=None):
     User = get_user_model()
     if user.role != User.Role.EMPLOYEE:
@@ -85,17 +88,35 @@ def employee_update(user, email=None, full_name=None, phone=None):
 
 
 @transaction.atomic
-def employee_set_active(user, is_active: bool):
+def employee_set_active(user, is_active: bool, performed_by):
     User = get_user_model()
+
     if user.role != User.Role.EMPLOYEE:
         raise ValidationError("User is not an employee.")
+    if performed_by.role != User.Role.MANAGER:
+        raise ValidationError("Only managers can change employee status.")
+
     if user.is_active == is_active:
-         raise ValidationError("Employee already has this status.")
+        raise ValidationError({
+            "is_active": "Employee already has this status."
+        })
+
     user.is_active = is_active
-    user.save(update_fields=["is_active"])
+    user.save(update_fields=["is_active", "updated_at"])
+
     if not is_active:
         user_logout_everywhere(user=user)
-    return user
+
+    from apps.core.models import AuditLog
+
+    audit_log = AuditLog.objects.create(
+        user=performed_by,
+        entity_type="EMPLOYEE",
+        entity_id=user.id,
+        action="ACTIVATE" if is_active else "DEACTIVATE",
+    )
+
+    return audit_log
 
 
 def user_logout_everywhere(*, user):
