@@ -11,3 +11,13 @@ class IsTrainee(BasePermission):
             and request.user.is_authenticated
             and request.user.role == User.Role.TRAINEE
         )
+
+class IsManager(BasePermission):
+    def has_permission(self, request, view):
+        User = get_user_model()
+
+        return (
+            request.user
+            and request.user.is_authenticated
+            and request.user.role == User.Role.MANAGER
+        )
