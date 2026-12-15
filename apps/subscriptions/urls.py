@@ -1,3 +1,11 @@
 from django.urls import path
 
-urlpatterns = []
+from .apis import SubscriptionTypeListAPIView
+
+urlpatterns = [
+    path(
+        "subscription-types",
+        SubscriptionTypeListAPIView.as_view(),
+        name="subscription-type-list",
+    ),
+]

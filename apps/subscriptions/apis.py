@@ -1,1 +1,84 @@
-"""Shared APIView helpers local to this app, if required."""
+from rest_framework import serializers
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework.fields import empty
+from apps.core.pagination import DefaultPagination
+from apps.core.permissions import HasAnyRole
+
+from .models import SubscriptionType
+from .selectors import get_subscription_types
+
+
+class IsManagerOrEmployee(HasAnyRole):
+    allowed_roles = ("MANAGER", "EMPLOYEE")
+
+
+class IsActiveBooleanField(serializers.BooleanField):
+    default_empty_html = empty
+
+    default_error_messages = {
+        "invalid": "Must be either 'true' or 'false'."
+    }
+
+    def to_internal_value(self, data):
+        if not isinstance(data, str) or data.strip().lower() not in ("true", "false"):
+            self.fail("invalid")
+
+        return super().to_internal_value(data.strip().lower())
+
+
+class SubscriptionTypeListQuerySerializer(serializers.Serializer):
+    is_active = IsActiveBooleanField(
+        required=False,
+        error_messages={"invalid": "is_active must be true or false."},
+    )
+    search = serializers.CharField(
+        required=False,
+        allow_blank=True,
+    )
+
+
+class SubscriptionTypeListSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SubscriptionType
+        fields = [
+            "id",
+            "name",
+            "duration_months",
+            "price",
+            "is_active",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class SubscriptionTypeListAPIView(APIView):
+
+    permission_classes = [IsManagerOrEmployee]
+
+    def get(self, request: Request):
+        print("QUERY PARAMS:", request.query_params)
+        print("IS_ACTIVE:", request.query_params.get("is_active", "<MISSING>"))
+        query_serializer = SubscriptionTypeListQuerySerializer(
+            data=request.query_params
+        )
+        query_serializer.is_valid(raise_exception=True)
+
+        filters = query_serializer.validated_data
+
+        subscription_types = get_subscription_types(
+            is_active=filters.get("is_active"),
+            search=filters.get("search"),
+        )
+        paginator = DefaultPagination()
+        page = paginator.paginate_queryset(
+            subscription_types,
+            request,
+            view=self,
+        )
+        serializer = SubscriptionTypeListSerializer(
+            page,
+            many=True,
+        )
+        return paginator.get_paginated_response(serializer.data)
