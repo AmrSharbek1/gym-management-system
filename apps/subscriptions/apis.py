@@ -1,10 +1,12 @@
-from rest_framework import serializers
+
+from rest_framework import serializers, status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.fields import empty
+
 from apps.core.pagination import DefaultPagination
-from apps.core.permissions import HasAnyRole
+from apps.trainees.permissions import HasAnyRole
 
 from .models import SubscriptionType
 from .selectors import get_subscription_types
@@ -58,12 +60,25 @@ class SubscriptionTypeListAPIView(APIView):
     permission_classes = [IsManagerOrEmployee]
 
     def get(self, request: Request):
-        print("QUERY PARAMS:", request.query_params)
-        print("IS_ACTIVE:", request.query_params.get("is_active", "<MISSING>"))
+
         query_serializer = SubscriptionTypeListQuerySerializer(
             data=request.query_params
         )
-        query_serializer.is_valid(raise_exception=True)
+
+        if not query_serializer.is_valid():
+            return Response(
+                {
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid query parameters.",
+                        "details": query_serializer.errors,
+                    },
+                    "meta": {
+                        "request_id": request.request_id,
+                    },
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         filters = query_serializer.validated_data
 
@@ -71,14 +86,17 @@ class SubscriptionTypeListAPIView(APIView):
             is_active=filters.get("is_active"),
             search=filters.get("search"),
         )
+
         paginator = DefaultPagination()
         page = paginator.paginate_queryset(
             subscription_types,
             request,
             view=self,
         )
+
         serializer = SubscriptionTypeListSerializer(
             page,
             many=True,
         )
+
         return paginator.get_paginated_response(serializer.data)

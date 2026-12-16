@@ -1,6 +1,25 @@
-"""Place for project-specific exception classes.
 
-Keep domain exceptions independent from HTTP response formatting.
-Map them to the API contract's error envelope in the exception handler
-after the team agrees on the final response convention.
-"""
+class DomainError(Exception):
+    """Base class for project-specific domain exceptions."""
+
+
+class TrainerNotFoundError(DomainError):
+    """Raised when the requested trainer does not exist."""
+
+
+class SubscriptionTypeNotFoundError(DomainError):
+    """Raised when the requested subscription type does not exist."""
+
+
+class TrainerInactiveError(DomainError):
+    """Raised when the selected trainer is inactive."""
+
+
+class SubscriptionTypeInactiveError(DomainError):
+    """Raised when the selected subscription type is inactive."""
+
+
+class PaymentAmountMismatchError(DomainError):
+    """Raised when the payment amount does not match the subscription price."""
+class DuplicateResourceError(DomainError):
+    """Raised when a unique resource already exists."""

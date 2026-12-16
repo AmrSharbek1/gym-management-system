@@ -13,3 +13,8 @@ def get_subscription_types(is_active=None, search=None):
         )
 
     return subscription_types
+
+def get_subscription_type_by_id(subscription_type_id):
+    return SubscriptionType.objects.filter(
+        id=subscription_type_id
+    ).first()
