@@ -8,11 +8,13 @@ from apps.accounts.models import User
 from apps.accounts.services import user_logout_everywhere
 from apps.core.models import AuditLog
 from apps.trainees.models import Trainee
-from .models import Trainer, TrainerAssignment, TrainerDeactivationRequest
+from.models import Trainer, TrainerAssignment, TrainerDeactivationRequest
 
 def _require_role(actor, role):
     if not actor.is_active or actor.role != role:
         raise PermissionDenied
+
+
 def _validate_user(user, initial_password=None):
     user.email = user.email.strip().lower()
     errors = {}
@@ -29,6 +31,7 @@ def _validate_user(user, initial_password=None):
     if errors:
         raise ValidationError(errors)
 
+
 @transaction.atomic
 def trainer_create(*, actor, full_name, email, phone, initial_password):
     _require_role(actor, User.Role.MANAGER)
@@ -42,7 +45,6 @@ def trainer_create(*, actor, full_name, email, phone, initial_password):
     user.set_password(initial_password)
     user.save()
     return Trainer.objects.create(user=user)
-
 
 def _locked_trainers():
     return (
@@ -66,6 +68,7 @@ def trainer_update(*, actor, trainer_id, full_name=None, email=None, phone=None)
     _validate_user(user)
     user.save()
     return trainer
+
 def _pending(trainer):
     return trainer.deactivation_requests.filter(completed_at=None)
 
@@ -75,6 +78,7 @@ def _require_available(trainer):
         raise ValidationError(
             "Trainer is inactive or pending reassignment.", code="state_conflict"
         )
+
 @transaction.atomic
 def trainer_assign(*, trainee, trainer_id):
     trainer = get_object_or_404(_locked_trainers(), pk=trainer_id)
@@ -90,7 +94,6 @@ def _assignments(trainer):
         .filter(ended_at=None)
         .order_by("id")
     )
-
 def _set_active(trainer, actor, active):
     user = trainer.user
     user.is_active = active
@@ -103,6 +106,7 @@ def _set_active(trainer, actor, active):
         entity_id=trainer.id,
         action="ACTIVATE" if active else "DEACTIVATE",
     )
+@transaction.atomic
 def trainer_deactivation_request(*, trainer_id, actor):
     _require_role(actor, User.Role.MANAGER)
     trainer = get_object_or_404(_locked_trainers(), pk=trainer_id)
@@ -121,7 +125,6 @@ def trainer_deactivation_request(*, trainer_id, actor):
         requested_at=workflow.requested_at,
         requested_by=actor.id,
     )
-
 @transaction.atomic
 def trainer_reassign(*, trainer_id, replacement_trainer_id, actor):
     _require_role(actor, User.Role.EMPLOYEE)
@@ -142,6 +145,13 @@ def trainer_reassign(*, trainer_id, replacement_trainer_id, actor):
         .filter(requested_by__role=User.Role.MANAGER)
         .first()
     )
+    if not outgoing.user.is_active or workflow is None:
+        raise ValidationError(
+            "A pending manager request is required.", code="state_conflict"
+        )
+    assignments = list(_assignments(outgoing))
+    if not assignments or [a.id for a in assignments] != workflow.assignment_ids:
+        raise ValidationError("The assignment set has changed.", code="state_conflict")
     now = timezone.now()
     TrainerAssignment.objects.filter(pk__in=workflow.assignment_ids).update(
         ended_at=now
@@ -188,4 +198,4 @@ def trainer_reactivate(*, trainer_id, actor):
         reactivated_at=log.created_at,
         reactivated_by=actor.id,
     )
-        
+                                
