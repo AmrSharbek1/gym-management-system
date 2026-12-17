@@ -8,7 +8,6 @@ from apps.accounts.models import User
 from apps.accounts.services import user_logout_everywhere
 from apps.core.models import AuditLog
 from apps.trainees.models import Trainee
-from .exceptions import StateConflict
 from .models import Trainer, TrainerAssignment, TrainerDeactivationRequest
 
 def _require_role(actor, role):
@@ -29,6 +28,7 @@ def _validate_user(user, initial_password=None):
 
     if errors:
         raise ValidationError(errors)
+
 @transaction.atomic
 def trainer_create(*, actor, full_name, email, phone, initial_password):
     _require_role(actor, User.Role.MANAGER)
@@ -42,6 +42,8 @@ def trainer_create(*, actor, full_name, email, phone, initial_password):
     user.set_password(initial_password)
     user.save()
     return Trainer.objects.create(user=user)
+
+
 def _locked_trainers():
     return (
         Trainer.objects.select_related("user")
@@ -49,6 +51,7 @@ def _locked_trainers():
         .filter(user__role=User.Role.TRAINER)
         .order_by("id")
     )
+
 @transaction.atomic
 def trainer_update(*, actor, trainer_id, full_name=None, email=None, phone=None):
     _require_role(actor, User.Role.MANAGER)
@@ -63,22 +66,22 @@ def trainer_update(*, actor, trainer_id, full_name=None, email=None, phone=None)
     _validate_user(user)
     user.save()
     return trainer
-
 def _pending(trainer):
     return trainer.deactivation_requests.filter(completed_at=None)
 
+
 def _require_available(trainer):
     if not trainer.user.is_active or _pending(trainer).exists():
-        raise StateConflict("Trainer is inactive or pending reassignment.")
-
-
+        raise ValidationError(
+            "Trainer is inactive or pending reassignment.", code="state_conflict"
+        )
 @transaction.atomic
 def trainer_assign(*, trainee, trainer_id):
     trainer = get_object_or_404(_locked_trainers(), pk=trainer_id)
     _require_available(trainer)
     trainee = get_object_or_404(Trainee.objects.select_for_update(), pk=trainee.pk)
     if trainee.trainer_assignments.filter(ended_at=None).exists():
-        raise StateConflict("Trainee already has a trainer.")
+        raise ValidationError("Trainee already has a trainer.", code="state_conflict")
     return TrainerAssignment.objects.create(trainee=trainee, trainer=trainer)
 
 def _assignments(trainer):
@@ -87,6 +90,7 @@ def _assignments(trainer):
         .filter(ended_at=None)
         .order_by("id")
     )
+
 def _set_active(trainer, actor, active):
     user = trainer.user
     user.is_active = active
@@ -99,7 +103,6 @@ def _set_active(trainer, actor, active):
         entity_id=trainer.id,
         action="ACTIVATE" if active else "DEACTIVATE",
     )
-@transaction.atomic
 def trainer_deactivation_request(*, trainer_id, actor):
     _require_role(actor, User.Role.MANAGER)
     trainer = get_object_or_404(_locked_trainers(), pk=trainer_id)
@@ -117,7 +120,8 @@ def trainer_deactivation_request(*, trainer_id, actor):
         assigned_trainee_count=len(ids),
         requested_at=workflow.requested_at,
         requested_by=actor.id,
-    )    
+    )
+
 @transaction.atomic
 def trainer_reassign(*, trainer_id, replacement_trainer_id, actor):
     _require_role(actor, User.Role.EMPLOYEE)
@@ -138,11 +142,6 @@ def trainer_reassign(*, trainer_id, replacement_trainer_id, actor):
         .filter(requested_by__role=User.Role.MANAGER)
         .first()
     )
-    if not outgoing.user.is_active or workflow is None:
-        raise StateConflict("A pending manager request is required.")
-    assignments = list(_assignments(outgoing))
-    if not assignments or [a.id for a in assignments] != workflow.assignment_ids:
-        raise StateConflict("The assignment set has changed.")
     now = timezone.now()
     TrainerAssignment.objects.filter(pk__in=workflow.assignment_ids).update(
         ended_at=now
@@ -154,7 +153,7 @@ def trainer_reassign(*, trainer_id, replacement_trainer_id, actor):
             )
             for a in assignments
         ]
-    )        
+    )
     _set_active(outgoing, actor, False)
     workflow.completed_at = now
     workflow.save(update_fields=["completed_at"])
@@ -165,7 +164,7 @@ def trainer_reassign(*, trainer_id, replacement_trainer_id, actor):
         trainer_is_active=False,
         completed_at=now,
         transfers=[
-            dict(    
+            dict(
                 trainee_id=a.trainee_id,
                 previous_trainer_id=trainer_id,
                 new_trainer_id=replacement.id,
@@ -173,15 +172,15 @@ def trainer_reassign(*, trainer_id, replacement_trainer_id, actor):
             )
             for a in assignments
         ],
-    )           
-
-
+    )
 @transaction.atomic
 def trainer_reactivate(*, trainer_id, actor):
     _require_role(actor, User.Role.MANAGER)
     trainer = get_object_or_404(_locked_trainers(), pk=trainer_id)
     if trainer.user.is_active or _pending(trainer).exists():
-        raise StateConflict("Trainer is active or pending reassignment.")
+        raise ValidationError(
+            "Trainer is active or pending reassignment.", code="state_conflict"
+        )
     log = _set_active(trainer, actor, True)
     return dict(
         trainer_id=trainer.id,
@@ -189,3 +188,4 @@ def trainer_reactivate(*, trainer_id, actor):
         reactivated_at=log.created_at,
         reactivated_by=actor.id,
     )
+        
