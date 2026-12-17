@@ -21,3 +21,13 @@ class IsManager(BasePermission):
             and request.user.is_authenticated
             and request.user.role == User.Role.MANAGER
         )
+
+class IsEmployee(BasePermission):
+    def has_permission(self, request, view):
+        User = get_user_model()
+
+        return (
+            request.user
+            and request.user.is_authenticated
+            and request.user.role == User.Role.EMPLOYEE
+        )
