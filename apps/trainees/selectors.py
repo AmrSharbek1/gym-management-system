@@ -28,7 +28,7 @@ def get_trainees(
 
     if subscription_status:
         trainees=trainees.filter(
-            subscription__status=subscription_status,
+            subscriptions__status=subscription_status,
         )
 
     if trainer_id is not None:
@@ -67,15 +67,46 @@ def get_trainees(
 def get_trainee_by_id(trainee_id, user):
     trainees = Trainee.objects.select_related("user")
 
-    # Trainers can only retrieve their currently assigned trainees.
     if user.role == "TRAINER":
         trainees = trainees.filter(
             trainer_assignments__trainer__user=user,
             trainer_assignments__ended_at__isnull=True,
         )
 
+
+    elif user.role == "TRAINEE":
+        trainees = trainees.filter(user=user)
+
     return trainees.filter(
         id=trainee_id
+    ).prefetch_related(
+        Prefetch(
+            "trainer_assignments",
+            queryset=TrainerAssignment.objects.filter(
+                ended_at__isnull=True
+            ).select_related("trainer__user"),
+            to_attr="current_assignments",
+        ),
+        Prefetch(
+            "subscriptions",
+            queryset=Subscription.objects.filter(
+                status=Subscription.Status.ACTIVE
+            ),
+            to_attr="active_subscriptions",
+        ),
+    ).first()
+def get_trainee_for_update(trainee_id):
+    return Trainee.objects.select_for_update().select_related(
+        "user"
+    ).filter(
+        id=trainee_id
+    ).first()
+
+def get_own_trainee_profile(user):
+    return Trainee.objects.select_related(
+        "user"
+    ).filter(
+        user=user
     ).prefetch_related(
         Prefetch(
             "trainer_assignments",
