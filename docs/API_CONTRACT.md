@@ -267,7 +267,7 @@ Creates an employee account. The source specifies that only a manager can create
 
 **2. HTTP Method** `PATCH`
 
-**3. URL** `/api/v1/employees/{employee_id}`
+**3. URL** `/api/v1/employees/{employee_id}/update/`
 
 **4. Authentication** Required.
 

@@ -2,7 +2,7 @@ from rest_framework.permissions import BasePermission
 
 
 class HasAnyRole(BasePermission):
-    """Allow access only to authenticated users whose role is in allowed_roles."""
+
 
     allowed_roles = ()
 
