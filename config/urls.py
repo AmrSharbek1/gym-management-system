@@ -20,7 +20,7 @@ urlpatterns = [
     TraineePaymentHistoryAPIView.as_view(),
     name="trainee-payment-history",
 ),
-    path("api/v1/trainers/", include("apps.trainers.urls")),
+    path("api/v1/trainees/", include("apps.trainees.urls")),
     path("api/v1/", include("apps.subscriptions.urls")),
     path("api/v1/payments/", include("apps.payments.urls")),
     path("api/v1/", include("apps.training_programs.urls")),
