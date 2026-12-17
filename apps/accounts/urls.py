@@ -1,7 +1,7 @@
 from django.urls import path
 from apps.accounts.apis import (
-    UserLoginAPIView,
-    UserPasswordChangeAPIView,
+
+
     EmployeeListAPIView,
     EmployeeCreateAPIView,
     EmployeeDetailAPIView,
@@ -11,12 +11,7 @@ from apps.accounts.apis import (
 )
 
 urlpatterns = [
-    path("login/", UserLoginAPIView.as_view(), name="user-login"),
-    path(
-        "password/change/",
-        UserPasswordChangeAPIView.as_view(),
-        name="user-password-change",
-    ),
+
     path(
         "employees/",
         EmployeeListAPIView.as_view(),
@@ -33,7 +28,7 @@ urlpatterns = [
         name="employee-detail",
     ),
     path(
-        "employees/<int:employee_id>/",
+        "employees/<int:employee_id>/update/",
         EmployeeUpdateAPIView.as_view(),
         name="employee-update",
     ),
