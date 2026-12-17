@@ -59,7 +59,6 @@ class Subscription(models.Model):
         related_name="subscriptions",
     )
 
-    # Snapshots preserve the commercial terms at the time of registration.
     type_name = models.CharField(max_length=100)
     duration_months = models.PositiveSmallIntegerField()
     price = models.DecimalField(max_digits=10, decimal_places=2)
