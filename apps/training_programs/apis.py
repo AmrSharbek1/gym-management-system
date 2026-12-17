@@ -1,3 +1,4 @@
+from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import Http404
 from rest_framework import status
@@ -6,14 +7,7 @@ from rest_framework.response import Response
 
 from apps.core.apis import BaseAPIView
 from apps.core.pagination import DefaultPagination
-from apps.trainers.exceptions import (
-    StateConflict,
-    error_response,
-    not_found,
-    state_conflict,
-    validation_error,
-)
-from apps.trainers.pagination import get_paginated_response
+
 
 from .permissions import IsTrainer, IsTrainerOrTrainee
 from .selectors import current_training_program_get, training_program_list
@@ -26,7 +20,10 @@ from .serializers import (
 )
 
 from .services import training_program_create
+
 class TrainingProgramListCreateAPIView(BaseAPIView):
+    pagination_class = DefaultPagination
+
     def get_permissions(self):
         if self.request.method == "POST":
             return [IsAuthenticated(), IsTrainer()]
@@ -35,7 +32,17 @@ class TrainingProgramListCreateAPIView(BaseAPIView):
     def get(self, request, trainee_id):
         filters_serializer = TrainingProgramFilterSerializer(data=request.query_params)
         if not filters_serializer.is_valid():
-            return validation_error(request, filters_serializer.errors)
+            return Response(
+                {
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid request data.",
+                        "details": filters_serializer.errors,
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             programs = training_program_list(
                 actor=request.user,
@@ -43,43 +50,98 @@ class TrainingProgramListCreateAPIView(BaseAPIView):
                 is_current=filters_serializer.validated_data.get("is_current"),
             )
         except Http404:
-            return not_found(request, "Trainee not found.")
-        return get_paginated_response(
-            pagination_class=DefaultPagination,
-            serializer_class=TrainingProgramOutputSerializer,
-            queryset=programs,
-            request=request,
-            view=self,
-        )            
+            return Response(
+                {
+                    "error": {
+                        "code": "NOT_FOUND",
+                        "message": "Trainee not found.",
+                        "details": [],
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(programs, request, view=self)
+        serializer = TrainingProgramOutputSerializer(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
+
     def post(self, request, trainee_id):
         input_serializer = TrainingProgramInputSerializer(data=request.data)
         if not input_serializer.is_valid():
-            return validation_error(request, input_serializer.errors)
+            return Response(
+                {
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid request data.",
+                        "details": input_serializer.errors,
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             program = training_program_create(
                 actor=request.user,
                 trainee_id=trainee_id,
                 **input_serializer.validated_data
-            )    
-        except Http404:
-            return not_found(request, "Trainee not found.")
-        except StateConflict as error:
-            return state_conflict(request, error)
-        except DjangoValidationError as error:
-            return validation_error(
-                request, getattr(error, "message_dict", error.messages)
             )
+        except Http404:
+            return Response(
+                {
+                    "error": {
+                        "code": "NOT_FOUND",
+                        "message": "Trainee not found.",
+                        "details": [],
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        except DjangoValidationError as error:
+            if getattr(error, "code", None) == "state_conflict":
+                return Response(
+                    {
+                        "error": {
+                            "code": "STATE_CONFLICT",
+                            "message": error.messages[0],
+                            "details": [],
+                        },
+                        "meta": {"request_id": request.request_id},
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )  
+            return Response(
+                {
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid request data.",
+                        "details": getattr(error, "message_dict", error.messages),
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except PermissionDenied:
+            raise
         except Exception:
-            return error_response(
-                request,
-                "INTERNAL_ERROR",
-                "Training program creation failed.",
-                status.HTTP_500_INTERNAL_SERVER_ERROR,
+            return Response(
+                {
+                    "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "Training program creation failed.",
+                        "details": [],
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         return Response(
             {"data": TrainingProgramCreatedSerializer(program).data},
             status=status.HTTP_201_CREATED,
-        )        
+        )
+
+
 class CurrentTrainingProgramAPIView(BaseAPIView):
     permission_classes = [IsAuthenticated, IsTrainerOrTrainee]
 
@@ -89,6 +151,16 @@ class CurrentTrainingProgramAPIView(BaseAPIView):
                 actor=request.user, trainee_id=trainee_id
             )
         except Http404:
-            return not_found(request, "Current training program not found.")
+            return Response(
+                {
+                    "error": {
+                        "code": "NOT_FOUND",
+                        "message": "Current training program not found.",
+                        "details": [],
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
         return Response({"data": CurrentTrainingProgramSerializer(program).data})
-                
+                                                                                          
