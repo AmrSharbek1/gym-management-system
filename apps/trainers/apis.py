@@ -29,8 +29,7 @@ from .serializers import (
     TrainerOutputSerializer,
     TrainerSummarySerializer,
     TrainerUpdateSerializer,
-)
-
+)    
 class TrainerListCreateAPIView(BaseAPIView):
     pagination_class = DefaultPagination
 
@@ -61,6 +60,7 @@ class TrainerListCreateAPIView(BaseAPIView):
         page = paginator.paginate_queryset(trainers, request, view=self)
         serializer = TrainerDetailSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
+
     def post(self, request):
         input_serializer = TrainerInputSerializer(data=request.data)
         if not input_serializer.is_valid():
@@ -122,12 +122,13 @@ class TrainerListCreateAPIView(BaseAPIView):
             {"data": TrainerCreatedSerializer(trainer).data},
             status=status.HTTP_201_CREATED,
         )
+
+
 class TrainerDetailAPIView(BaseAPIView):
     def get_permissions(self):
         if self.request.method == "PATCH":
             return [IsAuthenticated(), IsManager()]
         return [IsAuthenticated(), IsManagerOrEmployee()]
-
     def get(self, request, trainer_id):
         trainer = selectors.trainer_get(trainer_id=trainer_id)
         if trainer is None:
@@ -143,6 +144,7 @@ class TrainerDetailAPIView(BaseAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response({"data": TrainerDetailSerializer(trainer).data})
+
     def patch(self, request, trainer_id):
         input_serializer = TrainerUpdateSerializer(data=request.data)
         if not input_serializer.is_valid():
@@ -156,7 +158,7 @@ class TrainerDetailAPIView(BaseAPIView):
                     "meta": {"request_id": request.request_id},
                 },
                 status=status.HTTP_400_BAD_REQUEST,
-            )
+            )        
         try:
             trainer = services.trainer_update(
                 actor=request.user,
@@ -190,7 +192,7 @@ class TrainerDetailAPIView(BaseAPIView):
                         "meta": {"request_id": request.request_id},
                     },
                     status=status.HTTP_409_CONFLICT,
-                )
+                )  
             return Response(
                 {
                     "error": {
@@ -204,7 +206,7 @@ class TrainerDetailAPIView(BaseAPIView):
             )
         except IntegrityError:
             return Response(
-                {
+                {   
                     "error": {
                         "code": "DUPLICATE_RESOURCE",
                         "message": "Email or phone number is already in use.",
@@ -234,8 +236,6 @@ class TrainerSummaryAPIView(BaseAPIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response({"data": TrainerSummarySerializer(trainer).data})
-
-
 class TrainerDeactivationAPIView(BaseAPIView):
     permission_classes = [IsAuthenticated, IsManager]
 
@@ -258,7 +258,7 @@ class TrainerDeactivationAPIView(BaseAPIView):
             )
         except DjangoValidationError as error:
             return Response(
-                {
+                {  
                     "error": {
                         "code": "STATE_CONFLICT",
                         "message": error.messages[0],
@@ -267,10 +267,8 @@ class TrainerDeactivationAPIView(BaseAPIView):
                     "meta": {"request_id": request.request_id},
                 },
                 status=status.HTTP_409_CONFLICT,
-            )                            
+            )
         return Response({"data": result}, status=status.HTTP_202_ACCEPTED)
-
-
 class AssignedTraineeListAPIView(BaseAPIView):
     pagination_class = DefaultPagination
     permission_classes = [IsAuthenticated, CanListAssignedTrainees]
@@ -313,8 +311,6 @@ class AssignedTraineeListAPIView(BaseAPIView):
         page = paginator.paginate_queryset(trainees, request, view=self)
         serializer = AssignedTraineeSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
-
-
 class TrainerReassignmentAPIView(BaseAPIView):
     permission_classes = [IsAuthenticated, IsEmployee]
 
@@ -353,7 +349,7 @@ class TrainerReassignmentAPIView(BaseAPIView):
         except DjangoValidationError as error:
             if getattr(error, "code", None) == "state_conflict":
                 return Response(
-                    {
+                    {    
                         "error": {
                             "code": "STATE_CONFLICT",
                             "message": error.messages[0],
@@ -373,7 +369,7 @@ class TrainerReassignmentAPIView(BaseAPIView):
                     "meta": {"request_id": request.request_id},
                 },
                 status=status.HTTP_400_BAD_REQUEST,
-            )
+            ) 
         except PermissionDenied:
             raise
         except Exception:

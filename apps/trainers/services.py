@@ -94,13 +94,6 @@ def _assignments(trainer):
         .filter(ended_at=None)
         .order_by("id")
     )
-
-def _assignments(trainer):
-    return (
-        trainer.trainee_assignments.select_for_update()
-        .filter(ended_at=None)
-        .order_by("id")
-    )
 def _set_active(trainer, actor, active):
     user = trainer.user
     user.is_active = active
