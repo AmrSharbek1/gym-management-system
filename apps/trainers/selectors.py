@@ -1,5 +1,4 @@
 from django.db.models import Count, Q
-from django.shortcuts import get_object_or_404
 
 from .models import Trainer
 
@@ -26,8 +25,8 @@ def trainer_list(*, is_active=None, search=None):
 
 
 def trainer_get(*, trainer_id):
-    return get_object_or_404(trainer_list(), pk=trainer_id)
+    return trainer_list().filter(pk=trainer_id).first()
 
 
 def trainer_summary(*, user):
-    return get_object_or_404(trainer_list(), user=user)
+    return trainer_list().filter(user=user).first()

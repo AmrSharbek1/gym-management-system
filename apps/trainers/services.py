@@ -1,11 +1,10 @@
-from django.contrib.auth.password_validation import validate_password
-from django.core.exceptions import PermissionDenied
-from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.contrib.auth import password_validation
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 
 from apps.accounts.models import User
-from .exceptions import DuplicateResource
+
 from .models import Trainer
 
 
@@ -14,32 +13,36 @@ def _require_role(actor, role):
         raise PermissionDenied
 
 
-def _save_user(user):
+def _validate_user(user, initial_password=None):
     user.email = user.email.strip().lower()
-    user.full_clean(exclude=["password"], validate_unique=False)
+    errors = {}
+    if initial_password is not None:
+        try:
+            password_validation.validate_password(initial_password, user)
+        except ValidationError as error:
+            errors["initial_password"] = list(error.messages)
     try:
-        with transaction.atomic():
-            user.save()
-    except IntegrityError:
-        if (
-            User.objects.exclude(pk=user.pk)
-            .filter(Q(email=user.email) | Q(phone=user.phone))
-            .exists()
-        ):
-            raise DuplicateResource("Email or phone already exists.")
-        raise
+        user.full_clean(exclude=["password"])
+    except ValidationError as error:
+        errors.update(error.message_dict)
+
+    if errors:
+        raise ValidationError(errors)
 
 
 @transaction.atomic
 def trainer_create(*, actor, full_name, email, phone, initial_password):
     _require_role(actor, User.Role.MANAGER)
-    user = User(full_name=full_name, email=email, phone=phone, role=User.Role.TRAINER)
-    validate_password(initial_password, user)
+    user = User(
+        full_name=full_name.strip(),
+        email=email,
+        phone=phone.strip(),
+        role=User.Role.TRAINER,
+    )
+    _validate_user(user, initial_password)
     user.set_password(initial_password)
-    _save_user(user)
+    user.save()
     return Trainer.objects.create(user=user)
-
-
 def _locked_trainers():
     return (
         Trainer.objects.select_related("user")
@@ -55,10 +58,11 @@ def trainer_update(*, actor, trainer_id, full_name=None, email=None, phone=None)
     trainer = get_object_or_404(_locked_trainers(), pk=trainer_id)
     user = trainer.user
     if full_name is not None:
-        user.full_name = full_name
+        user.full_name = full_name.strip()
     if email is not None:
         user.email = email
     if phone is not None:
-        user.phone = phone
-    _save_user(user)
+        user.phone = phone.strip()
+    _validate_user(user)
+    user.save()
     return trainer

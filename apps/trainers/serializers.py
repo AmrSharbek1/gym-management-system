@@ -1,11 +1,14 @@
 from rest_framework import serializers
 
-from .apis import PaginationSerializer
+
+class PaginationSerializer(serializers.Serializer):
+    page = serializers.IntegerField(min_value=1, required=False)
+    page_size = serializers.IntegerField(min_value=1, max_value=100, required=False)
 
 
 class TrainerFilterSerializer(PaginationSerializer):
     search = serializers.CharField(required=False)
-    is_active = serializers.BooleanField(required=False)
+    is_active = serializers.BooleanField(required=False, allow_null=True, default=None)
 
 
 class TrainerUpdateSerializer(serializers.Serializer):
@@ -17,8 +20,6 @@ class TrainerUpdateSerializer(serializers.Serializer):
         if not attrs or set(self.initial_data) - set(self.fields):
             raise serializers.ValidationError("Provide only the supported fields.")
         return attrs
-
-
 class TrainerInputSerializer(TrainerUpdateSerializer):
     full_name = serializers.CharField(max_length=255)
     email = serializers.EmailField(max_length=255)
@@ -48,3 +49,4 @@ class TrainerSummarySerializer(serializers.Serializer):
     full_name = serializers.CharField(source="user.full_name")
     is_active = serializers.BooleanField(source="user.is_active")
     assigned_trainee_count = serializers.IntegerField()
+        
