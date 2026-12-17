@@ -8,10 +8,8 @@ from rest_framework.response import Response
 from apps.accounts.permissions import IsManager
 from apps.core.apis import BaseAPIView
 from apps.core.pagination import DefaultPagination
-from apps.trainers.exceptions import duplicate_resource, not_found, validation_error
 
 from . import selectors, services
-from .pagination import get_paginated_response
 from .permissions import IsManagerOrEmployee, IsTrainer
 from .serializers import (
     TrainerCreatedSerializer,
@@ -23,47 +21,96 @@ from .serializers import (
     TrainerUpdateSerializer,
 )
 class TrainerListCreateAPIView(BaseAPIView):
+    pagination_class = DefaultPagination
+
     def get_permissions(self):
         if self.request.method == "POST":
             return [IsAuthenticated(), IsManager()]
         return [IsAuthenticated(), IsManagerOrEmployee()]
-
     def get(self, request):
         filters_serializer = TrainerFilterSerializer(data=request.query_params)
         if not filters_serializer.is_valid():
-            return validation_error(request, filters_serializer.errors)
+            return Response(
+                {
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid request data.",
+                        "details": filters_serializer.errors,
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )                    
         filters = filters_serializer.validated_data
         trainers = selectors.trainer_list(
             search=filters.get("search"), is_active=filters.get("is_active")
         )
-        return get_paginated_response(
-            pagination_class=DefaultPagination,
-            serializer_class=TrainerDetailSerializer,
-            queryset=trainers,
-            request=request,
-            view=self,
-        )  
+        paginator = self.pagination_class()
+        page = paginator.paginate_queryset(trainers, request, view=self)
+        serializer = TrainerDetailSerializer(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
+
     def post(self, request):
         input_serializer = TrainerInputSerializer(data=request.data)
         if not input_serializer.is_valid():
-            return validation_error(request, input_serializer.errors)
+            return Response(            
+                {
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid request data.",
+                        "details": input_serializer.errors,
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )                
         try:
             trainer = services.trainer_create(
                 actor=request.user, **input_serializer.validated_data
-            )          
+            )
         except DjangoValidationError as error:
             details = error.message_dict
             if "initial_password" not in details and {"email", "phone"}.intersection(
                 details
             ):
-                return duplicate_resource(request, details)
-            return validation_error(request, details)
+                return Response(      
+                    {
+                        "error": {
+                            "code": "DUPLICATE_RESOURCE",
+                            "message": "Email or phone number is already in use.",
+                            "details": details,
+                        },
+                        "meta": {"request_id": request.request_id},
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )                      
+            return Response(
+                {
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid request data.",
+                        "details": details,
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         except IntegrityError:
-            return duplicate_resource(request)
+            return Response(
+                {            
+                    "error": {
+                        "code": "DUPLICATE_RESOURCE",
+                        "message": "Email or phone number is already in use.",
+                        "details": [],
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         return Response(
             {"data": TrainerCreatedSerializer(trainer).data},
             status=status.HTTP_201_CREATED,
-        )            
+        )
 class TrainerDetailAPIView(BaseAPIView):
     def get_permissions(self):
         if self.request.method == "PATCH":
@@ -73,12 +120,33 @@ class TrainerDetailAPIView(BaseAPIView):
     def get(self, request, trainer_id):
         trainer = selectors.trainer_get(trainer_id=trainer_id)
         if trainer is None:
-            return not_found(request, "Trainer not found.")
+            return Response(
+                {
+                    "error": {
+                        "code": "NOT_FOUND",
+                        "message": "Trainer not found.",
+                        "details": [],
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )                    
         return Response({"data": TrainerDetailSerializer(trainer).data})
+
     def patch(self, request, trainer_id):
         input_serializer = TrainerUpdateSerializer(data=request.data)
         if not input_serializer.is_valid():
-            return validation_error(request, input_serializer.errors)
+            return Response(
+                {  
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid request data.",
+                        "details": input_serializer.errors,
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )                          
         try:
             trainer = services.trainer_update(
                 actor=request.user,
@@ -86,16 +154,56 @@ class TrainerDetailAPIView(BaseAPIView):
                 **input_serializer.validated_data
             )
         except Http404:
-            return not_found(request, "Trainer not found.")
+            return Response(
+                {        
+                    "error": {
+                        "code": "NOT_FOUND",
+                        "message": "Trainer not found.",
+                        "details": [],
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )             
         except DjangoValidationError as error:
             details = error.message_dict
             if "initial_password" not in details and {"email", "phone"}.intersection(
                 details
             ):
-                return duplicate_resource(request, details)
-            return validation_error(request, details)
+                return Response(
+                    {
+                        "error": {
+                            "code": "DUPLICATE_RESOURCE",
+                            "message": "Email or phone number is already in use.",
+                            "details": details,
+                        },
+                        "meta": {"request_id": request.request_id},
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+            return Response(
+                {
+                    "error": {
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid request data.",
+                        "details": details,
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )   
         except IntegrityError:
-            return duplicate_resource(request)
+            return Response(
+                {
+                    "error": {
+                        "code": "DUPLICATE_RESOURCE",
+                        "message": "Email or phone number is already in use.",
+                        "details": [],
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         return Response({"data": TrainerOutputSerializer(trainer).data})
 class TrainerSummaryAPIView(BaseAPIView):
     permission_classes = [IsAuthenticated, IsTrainer]
@@ -103,5 +211,15 @@ class TrainerSummaryAPIView(BaseAPIView):
     def get(self, request):
         trainer = selectors.trainer_summary(user=request.user)
         if trainer is None:
-            return not_found(request, "Trainer not found.")
+            return Response(
+                {
+                    "error": {
+                        "code": "NOT_FOUND",
+                        "message": "Trainer not found.",
+                        "details": [],
+                    },
+                    "meta": {"request_id": request.request_id},
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
         return Response({"data": TrainerSummarySerializer(trainer).data})
